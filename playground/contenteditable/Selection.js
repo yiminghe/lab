@@ -56,10 +56,13 @@ export default class Selection {
     this.props = props;
     const { container, textArea, underLayer, topLayer } = props;
     container.addEventListener('mousedown', this.onMouseDown);
+    container.addEventListener('touchstart', this.onTouchStart, {
+      passive: false,
+    });
     textArea.addEventListener('blur', this.blur);
     this.cursor = document.createElement('div');
-    this.cursor.dataset.cursor = true;
     this.overlay = document.createElement('div');
+    this.cursor.dataset.cursor = true;
     Object.assign(this.cursor.style, cursorStyle);
     this.visible = false;
     topLayer.appendChild(this.cursor);
@@ -71,8 +74,9 @@ export default class Selection {
   }
 
   destroy() {
-    const { container, textArea } = props;
+    const { container, textArea } = this.props;
     container.removeEventListener('mousedown', this.onMouseDown);
+    container.removeEventListener('touchstart', this.onTouchStart);
     textArea.removeEventListener('blur', this.blur);
   }
 
@@ -116,26 +120,20 @@ export default class Selection {
     });
   };
 
-  destroy() {
-    const { container } = props;
-    container.removeEventListener('mousedown', this.onMouseDown);
-  }
-
   findCursorPosition(event) {
     let { clientX, clientY } = event;
     const { content } = this.props;
-    // const paragraphCssQuery = getEqDatasetQuery(paragraph);
     const ps = [content.firstElementChild, content.lastElementChild];
     const psRects = [].map.call(ps, (p) => p.getClientRects()[0]);
     const firstRect = psRects[0];
     const lastRect = psRects[psRects.length - 1];
 
-    clientY = constrain(clientY, firstRect.top + 1, lastRect.bottom - 1);
     clientX = constrain(clientX, firstRect.left + 1, lastRect.right - 1);
+    clientY = constrain(clientY, firstRect.top + 1, lastRect.bottom - 1);
 
     let p = document.elementFromPoint(clientX, clientY);
 
-    if (p === content) {
+    if (!p || p === content) {
       return {};
     }
 
@@ -178,35 +176,35 @@ export default class Selection {
       if (caretPosition) {
         let { offsetNode, offset } = caretPosition;
         if (!isTextNode(offsetNode) && eqDataset(offsetNode, datasetMap.void)) {
-          if (!eqDataset(offsetNode, datasetMap.inline)) {
+          if (eqDataset(offsetNode, datasetMap.inline)) {
             return {
               selection: {
                 element: offsetNode,
               },
             };
           }
+
           const offsetBounding = offsetNode.getBoundingClientRect();
           const center = (offsetBounding.left + offsetBounding.right) / 2;
           if (clientX > center) {
-            offsetNode = offsetNode.lastChild.firstChild;
+            offsetNode = offsetNode.lastChild?.firstChild;
             offset = 1;
           } else {
-            offsetNode = offsetNode.firstChild.firstChild;
+            offsetNode = offsetNode.firstChild?.firstChild;
             offset = 0;
           }
-          // console.log('focus inside void');
         }
+
         if (offsetNode.dataset && offsetNode.dataset.cursor) {
           return {};
         }
+
         const range = document.createRange();
         range.setStart(offsetNode, offset);
         range.setEnd(offsetNode, offset);
-        // ff : auto underLayer will not return two
         let rect = findMatchRect(range.getClientRects(), clientX);
         if (!rect) {
-          //rect = findMatchRect(range.getClientRects(), clientX);
-          throw new Error('no rect');
+          return {};
         }
         return {
           rect,
@@ -257,7 +255,9 @@ export default class Selection {
 
     if (isVoidSelected(this.prevSelection)) {
       const prevFocusElement = extendSelection(this.prevSelection).focusElement;
-      delete prevFocusElement.dataset[datasetMap.selected[0]];
+      if (prevFocusElement && prevFocusElement.dataset) {
+        delete prevFocusElement.dataset[datasetMap.selected[0]];
+      }
     }
 
     if (this.isCollapsed()) {
@@ -270,7 +270,6 @@ export default class Selection {
         opacity: 1,
       };
       Object.assign(this.cursor.style, cursorPos);
-      // const pRect = underLayer.getClientRects()[0];
       const left = anchorRect.left - topLayerRect.left;
       const top = anchorRect.top - topLayerRect.top;
       Object.assign(this.props.textArea.style, {
@@ -297,6 +296,9 @@ export default class Selection {
           overlay.innerHTML = '';
         }
         setDataset(focusElement, datasetMap.selected);
+        if (this.props.onSelect) {
+          this.props.onSelect();
+        }
         return;
       }
 
@@ -309,12 +311,12 @@ export default class Selection {
         focusElement.compareDocumentPosition(anchorElement) &
         Node.DOCUMENT_POSITION_FOLLOWING
       ) {
-        [anchorNode, anchorOffset, focusNode, focusOffset] = [
+        [anchorNode, anchorOffset, focusNode, focusOffset] = {
           focusNode,
           focusOffset,
           anchorNode,
           anchorOffset,
-        ];
+        };
         [anchorElement, focusElement] = [focusElement, anchorElement];
       }
 
@@ -351,7 +353,7 @@ export default class Selection {
               // debugger
             }
             nodes.push(
-              nextBlock.querySelectorAll(
+              ...nextBlock.querySelectorAll(
                 `${getEqDatasetQuery(datasetMap.string)},${getEqDatasetQuery(
                   datasetMap.void,
                 )}`,
@@ -390,6 +392,7 @@ export default class Selection {
           };
         }
       }
+
       if (isTextNode(focusNode) && focusNode !== anchorNode) {
         nodes[nodes.length - 1] = {
           getClientRects() {
@@ -441,7 +444,7 @@ export default class Selection {
       if (diff) {
         if (lineDiv.length > lines.length) {
           for (let i = 0; i < diff; i++) {
-            overlay.removeChild(lineDiv[lineDiv.length - i - 1]);
+            overlay.removeChild(lineDiv[lineDiv.length - 1 - i]);
           }
           lineDiv.length = lines.length;
         } else {
@@ -456,7 +459,6 @@ export default class Selection {
       }
 
       const containerRect = topLayer.getClientRects()[0];
-
       lines.forEach((line, index) => {
         const dom = lineDiv[index];
         Object.assign(dom.style, activeOverlayStyle, {
@@ -467,6 +469,9 @@ export default class Selection {
         });
       });
     }
+    if (this.props.onSelect) {
+      this.props.onSelect();
+    }
   }
 
   setSelection(selection) {
@@ -476,12 +481,11 @@ export default class Selection {
 
   onMouseDown = (event) => {
     event.preventDefault();
-    this.props.textArea.focus({
-      preventScroll: true,
-    });
-    const curorPositon = this.findCursorPosition(event);
-    if (curorPositon.selection) {
-      const voidElement = curorPositon.selection.element;
+    this.props.textArea.focus({ preventScroll: true });
+
+    const cursorPosition = this.findCursorPosition(event);
+    if (cursorPosition.selection) {
+      const voidElement = cursorPosition.selection.element;
       const parentNode = voidElement.parentNode;
       const index = [].indexOf.call(parentNode.childNodes, voidElement);
       this.setSelection({
@@ -490,24 +494,27 @@ export default class Selection {
         focusNode: parentNode,
         focusOffset: index,
       });
-    } else {
-      const { rect, offsetNode } = curorPositon;
+    } else if (cursorPosition.offsetNode) {
+      const { rect, offsetNode } = cursorPosition;
       if (offsetNode) {
         this.setSelection({
           anchorRect: rect,
           anchorNode: offsetNode,
-          anchorOffset: curorPositon.offset,
+          anchorOffset: cursorPosition.offset,
           focusNode: offsetNode,
-          focusOffset: curorPositon.offset,
+          focusOffset: cursorPosition.offset,
         });
       } else {
         return;
       }
+    } else {
+      return;
     }
+
     this.draw();
     this.startX = event.clientX;
     this.startY = event.clientY;
-    container.addEventListener('mousemove', this.onMouseMove);
+    this.props.container.addEventListener('mousemove', this.onMouseMove);
     document.addEventListener('mouseup', this.onMouseUp);
   };
 
@@ -516,19 +523,20 @@ export default class Selection {
     let newFocusNode = selection.focusNode;
     let newFocusOffset = selection.focusOffset;
     let focusRect;
-    const curorPositon = this.findCursorPosition(event);
-    if (curorPositon.selection) {
-      const voidElement = curorPositon.selection.element;
+
+    const cursorPosition = this.findCursorPosition(event);
+    if (cursorPosition.selection) {
+      const voidElement = cursorPosition.selection.element;
       const parentNode = voidElement.parentNode;
       const index = [].indexOf.call(parentNode.childNodes, voidElement);
       newFocusNode = parentNode;
       newFocusOffset = index;
       focusRect = undefined;
     }
-    if (curorPositon.offsetNode) {
-      newFocusNode = curorPositon.offsetNode;
-      newFocusOffset = curorPositon.offset;
-      focusRect = curorPositon.rect;
+    if (cursorPosition.offsetNode) {
+      newFocusNode = cursorPosition.offsetNode;
+      newFocusOffset = cursorPosition.offset;
+      focusRect = cursorPosition.rect;
     }
     if (
       newFocusOffset !== selection.focusOffset ||
@@ -546,7 +554,97 @@ export default class Selection {
   };
 
   onMouseUp = () => {
-    container.removeEventListener('mousemove', this.onMouseMove);
+    this.props.container.removeEventListener('mousemove', this.onMouseMove);
     document.removeEventListener('mouseup', this.onMouseUp);
+  };
+
+  // --- Touch support ---
+  _touchToClient(event) {
+    const touch = event.touches[0] || event.changedTouches[0];
+    return touch ? { clientX: touch.clientX, clientY: touch.clientY } : null;
+  }
+
+  onTouchStart = (event) => {
+    const point = this._touchToClient(event);
+    if (!point) return;
+    event.preventDefault();
+    this.props.textArea.focus({ preventScroll: true });
+
+    const cursorPosition = this.findCursorPosition(point);
+    if (cursorPosition.selection) {
+      const voidElement = cursorPosition.selection.element;
+      const parentNode = voidElement.parentNode;
+      const index = [].indexOf.call(parentNode.childNodes, voidElement);
+      this.setSelection({
+        anchorNode: parentNode,
+        anchorOffset: index,
+        focusNode: parentNode,
+        focusOffset: index,
+      });
+    } else if (cursorPosition.offsetNode) {
+      this.setSelection({
+        anchorRect: cursorPosition.rect,
+        anchorNode: cursorPosition.offsetNode,
+        anchorOffset: cursorPosition.offset,
+        focusNode: cursorPosition.offsetNode,
+        focusOffset: cursorPosition.offset,
+      });
+    } else {
+      return;
+    }
+
+    this.draw();
+    this.startX = point.clientX;
+    this.startY = point.clientY;
+    this.props.container.addEventListener('touchmove', this.onTouchMove, {
+      passive: false,
+    });
+    document.addEventListener('touchend', this.onTouchEnd);
+    document.addEventListener('touchcancel', this.onTouchEnd);
+  };
+
+  onTouchMove = (event) => {
+    const point = this._touchToClient(event);
+    if (!point) return;
+    event.preventDefault();
+
+    const { selection } = this;
+    let newFocusNode = selection.focusNode;
+    let newFocusOffset = selection.focusOffset;
+    let focusRect;
+
+    const cursorPosition = this.findCursorPosition(point);
+    if (cursorPosition.selection) {
+      const voidElement = cursorPosition.selection.element;
+      const parentNode = voidElement.parentNode;
+      const index = [].indexOf.call(parentNode.childNodes, voidElement);
+      newFocusNode = parentNode;
+      newFocusOffset = index;
+      focusRect = undefined;
+    }
+    if (cursorPosition.offsetNode) {
+      newFocusNode = cursorPosition.offsetNode;
+      newFocusOffset = cursorPosition.offset;
+      focusRect = cursorPosition.rect;
+    }
+
+    if (
+      newFocusOffset !== selection.focusOffset ||
+      newFocusNode !== selection.focusNode
+    ) {
+      this.setSelection({
+        ...selection,
+        focusOffset: newFocusOffset,
+        focusNode: newFocusNode,
+        focusRect,
+      });
+      this.draw();
+    }
+  };
+
+  onTouchEnd = () => {
+    this.props.container.removeEventListener('touchmove', this.onTouchMove);
+    document.removeEventListener('touchend', this.onTouchEnd);
+    document.removeEventListener('touchcancel', this.onTouchEnd);
   };
 }
