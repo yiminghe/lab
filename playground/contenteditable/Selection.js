@@ -311,12 +311,12 @@ export default class Selection {
         focusElement.compareDocumentPosition(anchorElement) &
         Node.DOCUMENT_POSITION_FOLLOWING
       ) {
-        [anchorNode, anchorOffset, focusNode, focusOffset] = {
+        [anchorNode, anchorOffset, focusNode, focusOffset] = [
           focusNode,
           focusOffset,
           anchorNode,
           anchorOffset,
-        };
+        ];
         [anchorElement, focusElement] = [focusElement, anchorElement];
       }
 
