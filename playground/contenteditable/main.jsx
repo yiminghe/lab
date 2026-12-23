@@ -14,7 +14,7 @@ const initialValue = [
   },
   {
     type: 'image',
-    url: 'http://alidocs.oss-accelerate.aliyuncs.com/a/RBLvJoVbNSebrvVB/deedb8442f54418e9f312ba8f0fa978b0521.png',
+    url: './1.png',
     width: 286,
     height: 118,
   },
@@ -26,7 +26,7 @@ const initialValue = [
       },
       {
         type: 'image',
-        url: 'http://alidocs.oss-accelerate.aliyuncs.com/a/RBLvJoVbNSebrvVB/deedb8442f54418e9f312ba8f0fa978b0521.png',
+        url: './1.png',
         width: 286,
         height: 118,
         children: [{ text: '' }],
@@ -36,7 +36,7 @@ const initialValue = [
       },
       {
         type: 'image',
-        url: 'http://alidocs.oss-accelerate.aliyuncs.com/a/RBLvJoVbNSebrvVB/deedb8442f54418e9f312ba8f0fa978b0521.png',
+        url: './1.png',
         width: 286,
         height: 118,
         children: [{ text: '' }],
